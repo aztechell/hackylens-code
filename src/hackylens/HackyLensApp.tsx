@@ -88,6 +88,7 @@ export const HackyLensApp: React.FC = () => {
     const [error, setError] = useState('');
     const [docsOpen, setDocsOpen] = useState(false);
     const [cameraOpen, setCameraOpen] = useState(false);
+    const [filesExpanded, setFilesExpanded] = useState(false);
 
     const sourceBytes = useMemo(() => new TextEncoder().encode(source).length, [source]);
     const dirty = source !== savedSource;
@@ -282,6 +283,7 @@ export const HackyLensApp: React.FC = () => {
         setFileName(file.name);
         setSource(text);
         setSavedSource(text);
+        setFilesExpanded(false);
     }), [runBusy]);
 
     const setStartup = useCallback(() => runBusy('Автозапуск…', async () => {
@@ -350,6 +352,7 @@ export const HackyLensApp: React.FC = () => {
             suffix += 1;
         }
         setFileName(nextName);
+        setFilesExpanded(false);
         setSource(DEFAULT_SOURCE);
         setSavedSource('');
         setError('');
@@ -426,10 +429,12 @@ export const HackyLensApp: React.FC = () => {
                         onClick={() => setDocsOpen((open) => !open)}
                         aria-expanded={docsOpen}
                     >
-                        ▤ Документация
+                        Документация
                     </button>
-                    <span className={`connection-dot ${connected ? 'online' : ''}`} />
-                    <span className="connection-status">{hello ? `${board?.name ?? hello.board} · ${hello.firmwareVersion}` : 'не подключено'}</span>
+                    <span className="connection-info" role="status">
+                        <span className={`connection-dot ${connected ? 'online' : ''}`} />
+                        <span className="connection-status">{hello ? `${board?.name ?? hello.board} · ${hello.firmwareVersion}` : 'не подключено'}</span>
+                    </span>
                     <button className={connected ? 'button ghost' : 'button primary'} onClick={connected ? disconnect : connect} disabled={Boolean(busy)}>
                         {connected ? 'Отключить' : 'Подключить USB'}
                     </button>
@@ -437,31 +442,37 @@ export const HackyLensApp: React.FC = () => {
             </header>
 
             <section className={`ide-layout ${docsOpen ? 'docs-open' : ''}`}>
-                <aside className="sidebar panel">
+                <aside className={`sidebar panel ${filesExpanded ? 'expanded' : ''}`}>
                     <div className="panel-heading">
                         <div>
                             <span className="eyebrow">USERFS</span>
                             <h2>Скрипты</h2>
                         </div>
-                        <button className="icon-button" title="Новый файл" onClick={newFile}>＋</button>
+                        <button className="files-toggle" type="button" aria-expanded={filesExpanded}
+                            aria-controls="device-files" onClick={() => setFilesExpanded(!filesExpanded)}>
+                            Скрипты <span className="eyebrow">USERFS</span>
+                        </button>
+                        <button className="icon-button" title="Новый файл" aria-label="Новый файл" onClick={newFile}>＋</button>
                     </div>
-                    <div className="storage-meter">
-                        <div><span>{filesystemNames[hello?.filesystemState ?? 0] ?? 'неизвестно'}</span><span>{hello ? `${humanBytes(hello.filesystemUsed)} / ${humanBytes(hello.filesystemTotal)}` : '—'}</span></div>
-                        <progress value={hello?.filesystemUsed ?? 0} max={Math.max(1, hello?.filesystemTotal ?? 1)} />
-                    </div>
-                    <div className="file-list" aria-label="Файлы на устройстве">
-                        {files.length === 0 && <p className="empty-state">{mounted ? 'Файлов пока нет' : 'Хранилище недоступно'}</p>}
-                        {files.map((file) => (
-                            <button key={file.name} className={`file-row ${file.name === fileName ? 'selected' : ''}`} onClick={() => openFile(file)} disabled={Boolean(busy)}>
-                                <span className="file-icon">py</span>
-                                <span className="file-copy"><strong>{file.name}</strong><small>{humanBytes(file.size)}</small></span>
-                                {file.startup && <span className="startup-badge" title="Автозапуск">A</span>}
-                            </button>
-                        ))}
-                    </div>
-                    <div className="sidebar-actions">
-                        <button className="button ghost" onClick={() => void runBusy('Обновление…', () => refreshFiles())} disabled={!mounted || Boolean(busy)}>Обновить</button>
-                        <button className="button danger-text" onClick={format} disabled={!connected || Boolean(busy)}>Форматировать</button>
+                    <div className="file-browser" id="device-files">
+                        <div className="storage-meter">
+                            <div><span>{hello ? filesystemNames[hello.filesystemState] ?? 'неизвестно' : 'Нет подключения'}</span><span>{hello ? `${humanBytes(hello.filesystemUsed)} / ${humanBytes(hello.filesystemTotal)}` : '—'}</span></div>
+                            <progress value={hello?.filesystemUsed ?? 0} max={Math.max(1, hello?.filesystemTotal ?? 1)} />
+                        </div>
+                        <div className="file-list" aria-label="Файлы на устройстве">
+                            {files.length === 0 && <p className="empty-state">{!connected ? 'Подключите плату по USB, чтобы увидеть скрипты' : mounted ? 'Файлов пока нет' : 'Хранилище недоступно'}</p>}
+                            {files.map((file) => (
+                                <button key={file.name} className={`file-row ${file.name === fileName ? 'selected' : ''}`} onClick={() => openFile(file)} disabled={Boolean(busy)}>
+                                    <span className="file-icon">py</span>
+                                    <span className="file-copy"><strong>{file.name}</strong><small>{humanBytes(file.size)}</small></span>
+                                    {file.startup && <span className="startup-badge" title="Автозапуск">A</span>}
+                                </button>
+                            ))}
+                        </div>
+                        <div className="sidebar-actions">
+                            <button className="button ghost" onClick={() => void runBusy('Обновление…', () => refreshFiles())} disabled={!mounted || Boolean(busy)}>Обновить</button>
+                            <button className="button danger-text" onClick={format} disabled={!connected || Boolean(busy)}>Форматировать</button>
+                        </div>
                     </div>
                 </aside>
 
@@ -471,10 +482,6 @@ export const HackyLensApp: React.FC = () => {
                             <span>Файл</span>
                             <input value={fileName} onChange={(event) => setFileName(event.target.value)} spellCheck={false} disabled={Boolean(busy)} />
                         </label>
-                        <div className="source-meta">
-                            <span className={runnable ? '' : 'limit-error'}>{sourceBytes} / {hello?.sourceMax ?? 65535} байт VM</span>
-                            {dirty && <span className="dirty-pill">не сохранён</span>}
-                        </div>
                         <div className="toolbar-actions">
                             <button className="button ghost" onClick={save} disabled={!mounted || Boolean(busy)}>Сохранить</button>
                             <button className="button primary" onClick={run} disabled={!mounted || !runnable || Boolean(busy)}>▶ Запустить</button>
@@ -482,6 +489,10 @@ export const HackyLensApp: React.FC = () => {
                         </div>
                     </div>
                     <MonacoEditor value={source} onChange={setSource} readOnly={Boolean(busy)} />
+                    <div className="source-meta">
+                        <span className={runnable ? '' : 'limit-error'}>{sourceBytes} / {hello?.sourceMax ?? 65535} байт VM</span>
+                        {dirty && <span className="dirty-pill">не сохранён</span>}
+                    </div>
                 </section>
 
                 {!docsOpen && <aside className="right-column">
